@@ -1,0 +1,103 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Шахматная дуэль</title><style>*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;padding:max(20px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));background:#101619;color:#e8f0ef;font:16px -apple-system,BlinkMacSystemFont,Arial,sans-serif}main{max-width:520px;margin:auto}h1{font-size:27px;margin:6px 0 20px}h2{font-size:18px}section{background:#1b252a;border:1px solid #34434b;border-radius:16px;padding:14px;margin:12px 0}button,select,input{font:inherit;border:1px solid #43545d;border-radius:10px;padding:12px;background:#25343b;color:white;min-height:44px}button.primary{background:#63d5a5;color:#09241b;font-weight:700;width:100%;margin-top:10px}button:disabled{opacity:.5}input,select{width:100%;margin:8px 0}p,small{color:#a8b7bd;line-height:1.45}a{color:#75d9a8}.row{display:flex;gap:8px;align-items:center}.row>*{flex:1;min-width:0}#duelBoard{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;position:relative;overflow:hidden;border-radius:8px;touch-action:manipulation}#duelBoard button{border:0;border-radius:0;padding:0;min-height:0;aspect-ratio:1;display:grid;place-items:center;font:clamp(23px,9vw,49px) 'Arial Unicode MS','Segoe UI Symbol',serif;color:#242b33;position:relative}#duelBoard .light{background:#e5eefa}#duelBoard .dark{background:#6a9ee0}#duelBoard .white{color:white;text-shadow:0 1px 2px #111,1px 0 1px #111,-1px 0 1px #111}#duelBoard .last{box-shadow:inset 0 0 0 4px #d8c86c}#duelBoard .selected{box-shadow:inset 0 0 0 4px #30d9a0}#duelBoard .dot{position:absolute;width:24%;height:24%;border-radius:100%;background:#102e3380;pointer-events:none}#duelBoard svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#moves{overflow-wrap:anywhere;max-height:90px;overflow:auto}#net{color:#9edfc8}</style></head><body><main><h1>Шахматная дуэль</h1><p id="net" role="status"></p><section id="lobby"><div id="hostSetup"><label for="kind">Условия игры</label><select id="kind"><option value="coach">Тренировочная — белые с помощником</option><option value="normal">Обычная — без помощника</option></select><button id="create" class="primary">Создать дуэль</button><div id="inviteArea" hidden><label for="invite">Приглашение для друга</label><input id="invite" readonly><div class="row"><button id="copy">Копировать</button><button id="share">Поделиться</button></div></div></div><p id="rules"></p><button id="accept" class="primary" hidden>Принять условия и играть</button></section><div id="game" hidden><section><small id="modeLabel"></small><div class="row"><h2 id="mySide"></h2><strong id="turnLabel"></strong></div><div id="duelBoard"></div><p id="moves"></p><button id="resign">Сдаться</button></section><section id="coach" hidden><h2>Панель анализа</h2><select id="depth"><option value="2">Быстрый</option><option value="3" selected>Сбалансированный</option><option value="4">Глубокий</option></select><button id="tip" class="primary">Подсказать ход</button><p id="explain">Подсказка доступна в твой ход.</p></section></div><p><a href="./duel.html">Новая комната</a></p><p><small>Держи страницу открытой во время партии. Для подключения нужен интернет; связь может прерваться при сворачивании Safari.</small></p></main><script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script><script>const START='rnbqkbnrpppppppp................................PPPPPPPPRNBQKBNR';
+const glyph={p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'},names={p:'Пешка',n:'Конь',b:'Слон',r:'Ладья',q:'Ферзь',k:'Король'},V={p:100,n:320,b:330,r:500,q:900,k:0};
+const color=p=>p&&p!=='.'&&p!=='?'?(p===p.toUpperCase()?'w':'b'):null,other=s=>s==='w'?'b':'w',row=i=>i>>3,col=i=>i&7,coord=i=>'abcdefgh'[col(i)]+(8-row(i)),idx=s=>/^[a-h][1-8]$/.test(s)?(8-Number(s[1]))*8+'abcdefgh'.indexOf(s[0]):-1,inside=(r,c)=>r>=0&&r<8&&c>=0&&c<8;
+function attacks(b,i,j){let p=b[i].toLowerCase(),dr=row(j)-row(i),dc=col(j)-col(i),a=Math.abs(dr),d=Math.abs(dc);if(i===j)return false;if(p==='p')return dr===(color(b[i])==='w'?-1:1)&&d===1;if(p==='n')return a*d===2;if(p==='k')return Math.max(a,d)===1;if(!((p==='b'||p==='q')&&a===d||(p==='r'||p==='q')&&(a===0||d===0)))return false;let r=row(i)+Math.sign(dr),c=col(i)+Math.sign(dc);while(r!==row(j)||c!==col(j)){if(b[r*8+c]!=='.')return false;r+=Math.sign(dr);c+=Math.sign(dc)}return true}
+function attacked(b,j,s){return b.some((p,i)=>color(p)===s&&attacks(b,i,j))}
+function check(b,s){let i=b.indexOf(s==='w'?'K':'k');return i<0||attacked(b,i,other(s))}
+function apply(pos,m){let b=pos.b.slice(),p=b[m.f],target=b[m.t],rights=pos.rights;b[m.f]='.';b[m.t]=m.prom||p;if(m.ep)b[m.t+(pos.s==='w'?8:-8)]='.';if(m.castle){let f=m.t>m.f?m.f+3:m.f-4,t=m.t>m.f?m.f+1:m.f-1;b[t]=b[f];b[f]='.'}if(p==='K')rights=rights.replace(/[KQ]/g,'');if(p==='k')rights=rights.replace(/[kq]/g,'');for(let [i,c] of [[0,'q'],[7,'k'],[56,'Q'],[63,'K']])if(m.f===i||m.t===i)rights=rights.replace(c,'');return{b,s:other(pos.s),rights,ep:p.toLowerCase()==='p'&&Math.abs(m.t-m.f)===16?(m.t+m.f)/2:-1}}
+function legal(pos){let {b,s}=pos,out=[],enemy=other(s);function add(f,t,extra={}){if(t<0||t>=64||color(b[t])===s||b[t].toLowerCase()==='k')return;let p=b[f],prom=p.toLowerCase()==='p'&&(row(t)===0||row(t)===7)?(s==='w'?'QRBN':'qrbn').split(''):[null];for(let q of prom){let m={f,t,prom:q,...extra};if(!check(apply(pos,m).b,s))out.push(m)}}for(let f=0;f<64;f++){let p=b[f];if(color(p)!==s)continue;let r=row(f),c=col(f),k=p.toLowerCase();if(k==='p'){let d=s==='w'?-1:1,t=f+d*8;if(t>=0&&t<64&&b[t]==='.'){add(f,t);if(r===(s==='w'?6:1)&&b[f+d*16]==='.')add(f,f+d*16)}for(let x of [-1,1])if(inside(r+d,c+x)){let z=(r+d)*8+c+x;if(color(b[z])===enemy)add(f,z);else if(z===pos.ep&&b[z]==='.'&&b[z-d*8]===(s==='w'?'p':'P'))add(f,z,{ep:true})}continue}for(let t=0;t<64;t++)if(attacks(b,f,t))add(f,t);if(k==='k'&&f===(s==='w'?60:4)&&!check(b,s)){for(let side of [1,-1]){let key=s==='w'?(side===1?'K':'Q'):(side===1?'k':'q'),rook=s==='w'?'R':'r',rf=f+(side===1?3:-4);if(!pos.rights.includes(key)||b[rf]!==rook)continue;let free=side===1?[1,2]:[-1,-2,-3];if(!free.every(d=>b[f+d]==='.'))continue;let temp=b.slice();temp[f]='.';temp[f+side]=p;if(!attacked(temp,f+side,enemy))add(f,f+side*2,{castle:true})}}}return out}
+function evaluate(b,s){let total=0;for(let i=0;i<64;i++){let p=b[i],c=color(p);if(!c)continue;let k=p.toLowerCase(),center=7-Math.abs(3.5-row(i))-Math.abs(3.5-col(i)),bonus=k==='p'?4*(c==='w'?6-row(i):row(i)-1):k==='n'||k==='b'?5*center:k==='q'?center:0;total+=(c===s?1:-1)*(V[k]+bonus)}return total}
+let deadline=0,nodes=0;function search(pos,d,a,z,ply){if(++nodes%128===0&&Date.now()>deadline)throw Error('timeout');let ms=legal(pos);if(!ms.length)return check(pos.b,pos.s)?-100000+ply:0;if(!d)return evaluate(pos.b,pos.s);ms.sort((a,b)=>order(pos,b)-order(pos,a));let best=-1e9;for(let m of ms){let v=-search(apply(pos,m),d-1,-z,-a,ply+1);best=Math.max(best,v);a=Math.max(a,v);if(a>=z)break}return best}
+function order(pos,m){return (V[pos.b[m.t].toLowerCase()]||0)*10-(V[pos.b[m.f].toLowerCase()]||0)+(m.prom?8000:0)}
+function bestMove(pos,depth,ms=2000){let moves=legal(pos);if(!moves.length)return null;deadline=Date.now()+ms;nodes=0;let best=null;for(let d=1;d<=depth;d++){try{let ranked=moves.map(m=>({m,v:-search(apply(pos,m),d-1,-1e9,1e9,1)})).sort((a,b)=>b.v-a.v);best={...ranked[0],depth:d,nodes};moves=ranked.map(x=>x.m)}catch(e){if(e.message!=='timeout')throw e;break}}return best}
+
+
+const $=id=>document.getElementById(id);
+const room=new URL(location.href).searchParams.get('room');
+const guest=!!room;
+let peer=null,conn=null,ready=false,accepted=false,coach=false,side=guest?'b':'w',pos={b:START.split(''),s:'w',rights:'KQkq',ep:-1},seq=0,selected=-1,last=null,hint=null,over='',history=[],busy=false,half=0,seen=new Map();
+const sideName=s=>s==='w'?'Белые':'Чёрные';
+const key=()=>pos.b.join('')+' '+pos.s+' '+pos.rights+' '+pos.ep;
+seen.set(key(),1);
+function status(s){$('net').textContent=s}
+function show(id,on=true){$(id).hidden=!on}
+function send(x){if(!conn?.open)return false;try{conn.send(x);return true}catch(e){status('Ошибка отправки.');return false}}
+function draw(){
+ const board=$('duelBoard');board.replaceChildren();
+ const moves=ready&&!over&&pos.s===side&&selected>=0?legal(pos).filter(m=>m.f===selected):[];
+ for(let j=0;j<64;j++){
+  const i=side==='w'?j:63-j,p=pos.b[i],bt=document.createElement('button');
+  bt.className=((row(j)+col(j))%2?'dark':'light')+(color(p)==='w'?' white':'')+(i===selected?' selected':'')+(last&&(last.f===i||last.t===i)?' last':'');
+  bt.setAttribute('aria-label',coord(i)+' '+(names[p.toLowerCase()]||'пусто'));
+  bt.textContent=glyph[p.toLowerCase()]||'';
+  if(moves.some(m=>m.t===i)){const dot=document.createElement('span');dot.className='dot';bt.append(dot)}
+  bt.onclick=()=>tap(i);board.append(bt)
+ }
+ if(hint&&coach&&!guest){
+ const f=side==='w'?hint.f:63-hint.f,t=side==='w'?hint.t:63-hint.t;
+ board.insertAdjacentHTML('beforeend','<svg viewBox="0 0 8 8"><defs><marker id="arr" markerWidth="3" markerHeight="3" refX="2.5" refY="1.5" orient="auto"><path d="M0 0L3 1.5L0 3Z" fill="#158f63"/></marker></defs><line x1="'+(col(f)+.5)+'" y1="'+(row(f)+.5)+'" x2="'+(col(t)+.5)+'" y2="'+(row(t)+.5)+'" stroke="#158f63" stroke-width=".2" marker-end="url(#arr)"/></svg>');
+ }
+ $('turnLabel').textContent=over||(!ready?'Ожидание соперника':pos.s===side?'Твой ход':'Ход соперника')+(ready&&!over&&check(pos.b,pos.s)?' · шах':'');
+ $('mySide').textContent='Ты: '+sideName(side);
+ $('moves').textContent=history.join('  ');
+ $('tip').disabled=!ready||!!over||pos.s!==side||busy;
+ $('resign').disabled=!ready||!!over;
+}
+function make(m){
+ const reset=pos.b[m.f].toLowerCase()==='p'||pos.b[m.t]!=='.'||m.ep;
+ half=reset?0:half+1;history.push(coord(m.f)+'–'+coord(m.t)+(m.prom?'='+m.prom.toUpperCase():''));pos=apply(pos,m);seq++;last=m;selected=-1;hint=null;$('explain').textContent='Подсказка обновляется после каждого хода.';
+ const k=key();seen.set(k,(seen.get(k)||0)+1);
+ if(!legal(pos).length)over=check(pos.b,pos.s)?'Мат. Победили '+sideName(other(pos.s)).toLowerCase():'Пат. Ничья.';
+ else if(half>=150||seen.get(k)>=5)over='Ничья.';
+ else {const material=pos.b.filter(p=>p!=='.'&&p.toLowerCase()!=='k');if(!material.length||material.length===1&&'bn'.includes(material[0].toLowerCase()))over='Ничья: недостаточно материала.'}
+ draw();
+}
+function tap(i){
+ if(!ready||over||pos.s!==side)return;
+ if(color(pos.b[i])===side){selected=selected===i?-1:i;draw();return}
+ if(selected<0)return;
+ const candidates=legal(pos).filter(m=>m.f===selected&&m.t===i);
+ if(!candidates.length){selected=-1;draw();return}
+ let m=candidates[0];
+ if(candidates.length>1){let p=prompt('Превращение: Q — ферзь, R — ладья, B — слон, N — конь','Q');if(p===null)return;m=candidates.find(x=>x.prom.toUpperCase()===p.toUpperCase());if(!m)return}
+ if(send({type:'move',seq,f:m.f,t:m.t,prom:m.prom||null}))make(m)
+}
+function startGame(){ready=true;show('lobby',false);show('game');show('coach',coach&&!guest);$('modeLabel').textContent=coach?'Тренировочная дуэль · белые с помощником':'Обычная дуэль';status('Соперник подключён');draw()}
+function attach(c){
+ conn=c;
+ c.on('open',()=>{status(guest?'Проверяем условия партии…':'Друг подключается…');if(!guest)send({type:'rules',coach})});
+ c.on('data',d=>{
+  if(!d||typeof d!=='object')return;
+  if(guest&&d.type==='rules'&&!ready&&!accepted&&typeof d.coach==='boolean'){
+   coach=d.coach;$('rules').textContent=coach?'Белые могут использовать шахматный помощник. У тебя обычная доска. Согласен сыграть?':'Обычная партия без помощи движка. Сыграем?';show('accept');
+  }else if(!guest&&d.type==='accept'&&!ready&&d.coach===coach){send({type:'start',coach});startGame()}
+  else if(guest&&d.type==='start'&&accepted&&!ready&&d.coach===coach){startGame()}
+  else if(ready&&!over&&d.type==='move'&&pos.s!==side&&d.seq===seq){
+   const m=legal(pos).find(m=>m.f===d.f&&m.t===d.t&&(m.prom||null)===(d.prom||null));if(m)make(m);else status('Отклонён недопустимый ход.');
+  }else if(ready&&!over&&d.type==='resign'){over='Соперник сдался. Ты победил!';draw()}
+ });
+ c.on('close',()=>{ready=false;status('Связь потеряна. Для новой партии создай новую ссылку.');draw()});
+ c.on('error',()=>{ready=false;status('Ошибка соединения.');draw()});
+}
+function network(){
+ if(typeof Peer==='undefined'){status('Сервис подключения не загрузился. Обнови страницу с интернетом.');return}
+ if(peer)return;
+ if(guest&&!/^cv-[a-f0-9]{32}$/.test(room)){status('Неверная ссылка.');return}
+ const id=guest?undefined:'cv-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+ peer=new Peer(id,{debug:0});
+ peer.on('open',pid=>{
+  if(guest){attach(peer.connect(room,{reliable:true,serialization:'json'}));status('Подключение к другу…')}
+  else {const u=new URL(location.href);u.search='';u.searchParams.set('room',pid);$('invite').value=u.href;show('inviteArea');status('Отправь ссылку другу. Не закрывай страницу.')}
+ });
+ peer.on('connection',c=>{if(guest||conn){c.close();return}attach(c)});
+ peer.on('error',e=>status('Подключение не удалось: '+e.type+'. Перезагрузи страницу и попробуй снова.'));
+}
+$('create').onclick=()=>{coach=$('kind').value==='coach';$('create').disabled=true;$('kind').disabled=true;network()};
+$('accept').onclick=()=>{if(send({type:'accept',coach})){accepted=true;show('accept',false);status('Ожидание начала партии…')}};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('invite').value);status('Ссылка скопирована.')}catch(e){$('invite').select();status('Скопируй выделенную ссылку вручную.')}};
+$('share').onclick=async()=>{if(navigator.share){try{await navigator.share({title:'Шахматная дуэль',url:$('invite').value})}catch(e){}}else $('copy').click()};
+$('resign').onclick=()=>{if(!ready||over||!confirm('Сдаться?'))return;if(send({type:'resign'})){over='Ты сдался.';draw()}};
+$('tip').onclick=()=>{if(guest||!coach||!ready||over||pos.s!==side||busy)return;busy=true;const snapshot=seq;$('explain').textContent='Анализ…';draw();setTimeout(()=>{try{const depth=Number($('depth').value),r=bestMove(pos,depth,({2:350,3:850,4:1800})[depth]);if(!r||snapshot!==seq||!ready||over)return;hint=r.m;const m=r.m,a=apply(pos,m),why=[];if(pos.b[m.t]!=='.'||m.ep)why.push('Взятие фигуры.');if(check(a.b,a.s))why.push('Шах.');if(m.castle)why.push('Рокировка.');if(!why.length)why.push('Ход выбран по оценке материала и активности фигур.');$('explain').textContent=names[pos.b[m.f].toLowerCase()]+': '+coord(m.f)+' → '+coord(m.t)+' · '+why.join(' ')+' Глубина '+r.depth+'. Возможны ошибки.'}catch(e){$('explain').textContent='Анализ не завершён.'}finally{busy=false;draw()}},30)};
+if(guest){show('hostSetup',false);$('rules').textContent='Ожидаем условия дуэли…';network()}else status('Создай комнату для двух игроков.');
+draw();
+</script></body></html>
